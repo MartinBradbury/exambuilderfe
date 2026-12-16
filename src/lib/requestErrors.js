@@ -4,7 +4,9 @@ import { pickEntitlementUpdates } from "./access.js";
 export function logRequestFailure(operation, error) {
   const status = error?.response?.status;
   const hasStatus = Number.isInteger(status) && status >= 100 && status <= 599;
-  const message = hasStatus ? `${operation} (HTTP ${status})` : operation;
+  let message = operation;
+  if (hasStatus) message += ` (HTTP ${status})`;
+  else if (error?.code === "ERR_NETWORK") message += " (network error)";
   if (hasStatus && status < 500) {
     console.warn(message);
   } else {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { clientErrorData, generationLimitData, logRequestFailure } from "./requestErrors.js";
+import { AxiosError } from "axios";
+import { fetchBiologyCurriculumMode } from "./biologyCurriculum.js";
 import { confirmCheckoutEntitlement } from "./checkout.js";
 
 const failure = {
@@ -137,5 +139,34 @@ test("generation 403 drops invalid counts, plans and access flags", () => {
     assert.deepEqual(generationLimitData(responseError(403, data)), {
       error: "Your free daily question limit has been reached.",
     });
+  }
+});
+
+test("offline Biology discovery and topic failures log only safe diagnostics", async (t) => {
+  const calls = [];
+  for (const level of ["error", "warn"]) {
+    t.mock.method(console, level, (...args) => calls.push(args));
+  }
+  const offline = new AxiosError("private-message", "ERR_NETWORK", failure.config, {
+    body: "private-request",
+  });
+  const client = { get: async () => { throw offline; } };
+  await fetchBiologyCurriculumMode(client).catch((err) =>
+    logRequestFailure("Failed to fetch Biology curriculum mode", err),
+  );
+  await client.get("/api/alevel-topics/").catch((err) =>
+    logRequestFailure("Failed to fetch topics", err),
+  );
+  logRequestFailure("Failed to fetch overview topics", { code: "private-error-code" });
+  assert.deepEqual(calls, [
+    ["Failed to fetch Biology curriculum mode (network error)"],
+    ["Failed to fetch topics (network error)"],
+    ["Failed to fetch overview topics"],
+  ]);
+});
+
+test("verification resend errors discard arbitrary details and field arrays", () => {
+  for (const data of [{ detail: "private-reset-link" }, { email: ["private-destination"] }]) {
+    assert.equal(clientErrorData(responseError(400, data)), undefined);
   }
 });

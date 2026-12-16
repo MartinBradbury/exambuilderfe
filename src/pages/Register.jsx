@@ -1,3 +1,4 @@
+import PasswordInput from "../components/PasswordInput";
 import { clientErrorData } from "../lib/requestErrors.js";
 // src/pages/Register.jsx
 import { useState, useContext } from "react";
@@ -77,6 +78,7 @@ export default function Register() {
                 id="username"
                 name="username"
                 type="text"
+                autoComplete="username"
                 className="reg-input"
                 placeholder="Choose a unique username"
                 value={formData.username}
@@ -93,6 +95,7 @@ export default function Register() {
                 id="email"
                 name="email"
                 type="email"
+                autoComplete="email"
                 className="reg-input"
                 placeholder="you@example.com"
                 value={formData.email}
@@ -105,10 +108,10 @@ export default function Register() {
               <label htmlFor="password1" className="reg-label">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="password1"
                 name="password1"
-                type="password"
+                autoComplete="new-password"
                 className="reg-input"
                 placeholder="Create a strong password (8+ chars)"
                 value={formData.password1}
@@ -121,10 +124,10 @@ export default function Register() {
               <label htmlFor="password2" className="reg-label">
                 Repeat Password
               </label>
-              <input
+              <PasswordInput
                 id="password2"
                 name="password2"
-                type="password"
+                autoComplete="new-password"
                 className="reg-input"
                 placeholder="Repeat the password"
                 value={formData.password2}

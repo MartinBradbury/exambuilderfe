@@ -1,30 +1,8 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 import { useContext, useState } from "react";
 import { UserContext } from "../context/UserContextObject";
 import { api } from "../lib/api";
 import "../styles/EmailVerificationNotice.css";
-
-const getMessageFromPayload = (payload, fallback) => {
-  if (!payload) {
-    return fallback;
-  }
-
-  if (typeof payload.detail === "string") {
-    return payload.detail;
-  }
-
-  const firstKey = Object.keys(payload)[0];
-  const firstValue = payload[firstKey];
-
-  if (Array.isArray(firstValue) && firstValue.length > 0) {
-    return firstValue[0];
-  }
-
-  if (typeof firstValue === "string") {
-    return firstValue;
-  }
-
-  return fallback;
-};
 
 export default function EmailVerificationNotice({
   title = "Verify your email",
@@ -53,8 +31,8 @@ export default function EmailVerificationNotice({
     try {
       const { data } = await api.post("/accounts/email-verification/resend/");
       const detail =
-        typeof data?.detail === "string"
-          ? data.detail
+        data?.detail === "Email is already verified."
+          ? "Email is already verified."
           : "Verification email sent.";
 
       setResendMessage(detail);
@@ -67,10 +45,8 @@ export default function EmailVerificationNotice({
       }
     } catch (error) {
       setResendError(
-        getMessageFromPayload(
-          error.response?.data,
+        clientErrorData(error)?.message ||
           "Unable to resend verification email right now.",
-        ),
       );
     } finally {
       setIsResending(false);

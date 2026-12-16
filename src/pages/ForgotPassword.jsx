@@ -81,6 +81,7 @@ export default function ForgotPassword() {
                     id="reset-email"
                     name="email"
                     type="email"
+                    autoComplete="email"
                     className="login-input"
                     placeholder="you@example.com"
                     value={email}

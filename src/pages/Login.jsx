@@ -1,3 +1,4 @@
+import PasswordInput from "../components/PasswordInput";
 import { clientErrorData } from "../lib/requestErrors.js";
 import { useState, useContext } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
@@ -83,6 +84,7 @@ export default function Login() {
                 id="email"
                 name="email"
                 type="email"
+                autoComplete="username"
                 className="login-input"
                 placeholder="you@example.com"
                 value={formData.email}
@@ -95,10 +97,10 @@ export default function Login() {
               <label htmlFor="password" className="login-label">
                 Password
               </label>
-              <input
+              <PasswordInput
                 id="password"
                 name="password"
-                type="password"
+                autoComplete="current-password"
                 className="login-input"
                 placeholder="Your password"
                 value={formData.password}

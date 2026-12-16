@@ -1,3 +1,4 @@
+import PasswordInput from "../components/PasswordInput";
 import { clientErrorData } from "../lib/requestErrors.js";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -128,10 +129,10 @@ export default function ResetPassword() {
                   <label htmlFor="password1" className="login-label">
                     New password
                   </label>
-                  <input
+                  <PasswordInput
                     id="password1"
                     name="password1"
-                    type="password"
+                    autoComplete="new-password"
                     className="login-input"
                     placeholder="Create a strong password"
                     value={formData.password1}
@@ -144,10 +145,10 @@ export default function ResetPassword() {
                   <label htmlFor="password2" className="login-label">
                     Confirm new password
                   </label>
-                  <input
+                  <PasswordInput
                     id="password2"
                     name="password2"
-                    type="password"
+                    autoComplete="new-password"
                     className="login-input"
                     placeholder="Repeat the password"
                     value={formData.password2}
