@@ -1,3 +1,4 @@
+import { logRequestFailure } from "../lib/requestErrors.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { jwtDecode } from "jwt-decode";
 import { AUTH_LOGOUT_EVENT, api } from "../lib/api";
@@ -56,7 +57,7 @@ export const UserProvider = ({ children }) => {
 
         await refreshCurrentUser();
       } catch (err) {
-        console.error("Error restoring session", err);
+        logRequestFailure("Error restoring session", err);
         clearAuthState();
       } finally {
         if (isMounted) setAuthReady(true);
@@ -88,7 +89,7 @@ export const UserProvider = ({ children }) => {
         const decoded = jwtDecode(accessToken);
         setUser(decoded);
       } catch (err) {
-        console.error("Error decoding token", err);
+        logRequestFailure("Error decoding token", err);
       }
 
       setAuthReady(false);
@@ -119,7 +120,7 @@ export const UserProvider = ({ children }) => {
       try {
         await api.post("/accounts/logout/", { refresh: refreshToken });
       } catch (err) {
-        console.error("Error blacklisting token:", err);
+        logRequestFailure("Error blacklisting token", err);
       }
     }
 

@@ -1,3 +1,4 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -27,13 +28,10 @@ export default function ForgotPassword() {
       );
       setConfirmationMessage(data?.detail || GENERIC_CONFIRMATION_MESSAGE);
     } catch (error) {
-      let message =
-        "Unable to send the reset email right now. Please try again.";
-      const payload = error.response?.data;
-      if (payload?.detail) {
-        message = payload.detail;
-      }
-      setErrorMessage(message);
+      setErrorMessage(
+        clientErrorData(error)?.message ||
+          "Unable to send the reset email right now. Please try again.",
+      );
     } finally {
       setIsLoading(false);
     }

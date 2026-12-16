@@ -1,3 +1,4 @@
+import { clientErrorData, logRequestFailure } from "../lib/requestErrors.js";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import EmailVerificationNotice from "../components/EmailVerificationNotice";
@@ -298,7 +299,7 @@ export default function Account() {
           Array.isArray(response.data) ? response.data : [],
         );
       } catch (error) {
-        console.error("Unable to load performance sessions", error);
+        logRequestFailure("Unable to load performance sessions", error);
 
         if (isActive) {
           setPerformanceError(
@@ -506,18 +507,18 @@ export default function Account() {
 
       window.location.assign(data.checkout_url);
     } catch (error) {
-      console.error("Unable to create checkout session", error);
+      logRequestFailure("Unable to create checkout session", error);
       if (error.response?.status === 409) {
         window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
         setCheckoutError(
-          error.response?.data?.detail ||
+          clientErrorData(error)?.message ||
             `This account already has ${qualificationLabel} access.`,
         );
 
         try {
           await refreshCurrentUser?.();
         } catch (refreshError) {
-          console.error(
+          logRequestFailure(
             "Unable to refresh account after checkout conflict",
             refreshError,
           );
@@ -530,14 +531,14 @@ export default function Account() {
       if (error.response?.status === 403) {
         window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
         setCheckoutError(
-          error.response?.data?.detail ||
+          clientErrorData(error)?.message ||
             "Unable to start payment setup right now. Please try again.",
         );
 
         try {
           await refreshCurrentUser?.();
         } catch (refreshError) {
-          console.error(
+          logRequestFailure(
             "Unable to refresh account after checkout block",
             refreshError,
           );
@@ -549,7 +550,7 @@ export default function Account() {
 
       window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
       setCheckoutError(
-        error.response?.data?.detail ||
+        clientErrorData(error)?.message ||
           "Unable to start payment setup right now. Please try again.",
       );
       setCreatingCheckoutFor(null);
@@ -569,7 +570,7 @@ export default function Account() {
       await refreshCurrentUser?.();
       setIsTrackingResetModalOpen(false);
     } catch (error) {
-      console.error("Unable to start a new tracking period", error);
+      logRequestFailure("Unable to start a new tracking period", error);
       setTrackingResetError(
         "Unable to start a new tracking period right now. Please try again.",
       );

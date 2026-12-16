@@ -1,3 +1,4 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 // src/pages/Register.jsx
 import { useState, useContext } from "react";
 import { useNavigate, Link } from "react-router-dom";
@@ -40,17 +41,9 @@ export default function Register() {
       await login?.(access, refresh);
       navigate("/");
     } catch (error) {
-      let msg = "Something went wrong. Please try again.";
-      if (error.response?.data) {
-        const payload = error.response.data;
-        const firstKey = Object.keys(payload)[0];
-        const firstVal = payload[firstKey];
-        if (Array.isArray(firstVal) && firstVal.length > 0) msg = firstVal[0];
-        else if (typeof firstVal === "string") msg = firstVal;
-      } else if (error.message) {
-        msg = error.message;
-      }
-      setErrorMessage(msg);
+      setErrorMessage(
+        clientErrorData(error)?.message || "Something went wrong. Please try again.",
+      );
 
       // Clean up partial tokens
       localStorage.removeItem("accessToken");

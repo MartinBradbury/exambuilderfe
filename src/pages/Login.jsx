@@ -1,3 +1,4 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 import { useState, useContext } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { UserContext } from "../context/UserContextObject";
@@ -41,18 +42,10 @@ export default function Login() {
       await login?.(access, refresh);
       navigate("/");
     } catch (error) {
-      // DRF-style error extraction
-      let msg = "Invalid email or password.";
-      if (error.response?.data) {
-        const payload = error.response.data;
-        const firstKey = Object.keys(payload)[0];
-        const firstVal = payload[firstKey];
-        if (Array.isArray(firstVal) && firstVal.length > 0) msg = firstVal[0];
-        else if (typeof firstVal === "string") msg = firstVal;
-      } else if (error.message) {
-        msg = error.message;
-      }
-      setErrorMessage(msg);
+      const fallback = [400, 401].includes(error?.response?.status)
+        ? "Invalid email or password."
+        : "Unable to sign in right now. Please try again.";
+      setErrorMessage(clientErrorData(error)?.message || fallback);
     } finally {
       setIsLoading(false);
     }

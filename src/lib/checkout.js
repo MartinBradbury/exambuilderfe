@@ -1,3 +1,4 @@
+import { logRequestFailure } from "./requestErrors.js";
 import {
   PURCHASABLE_QUALIFICATIONS,
   getQualificationAccessState,
@@ -75,7 +76,7 @@ export const confirmCheckoutEntitlement = async ({
       }
     } catch (error) {
       lastAttemptFailed = true;
-      console.error("Unable to refresh billing status", error);
+      logRequestFailure("Unable to refresh billing status", error);
     }
 
     if (attempt === 0) {

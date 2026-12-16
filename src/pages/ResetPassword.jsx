@@ -1,38 +1,8 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import "../styles/Login.modern.css";
-
-const extractErrorMessage = (payload) => {
-  if (!payload) {
-    return "Unable to reset your password. Please try again.";
-  }
-
-  if (typeof payload.detail === "string") {
-    return payload.detail;
-  }
-
-  const firstKey = Object.keys(payload)[0];
-  const firstValue = payload[firstKey];
-
-  if (Array.isArray(firstValue) && firstValue.length > 0) {
-    return firstValue[0];
-  }
-
-  if (typeof firstValue === "string") {
-    return firstValue;
-  }
-
-  return "Unable to reset your password. Please try again.";
-};
-
-const hasTokenError = (payload) => {
-  if (!payload || typeof payload !== "object") {
-    return false;
-  }
-
-  return ["uid", "token"].some((key) => key in payload);
-};
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -103,16 +73,16 @@ export default function ResetPassword() {
         },
       });
     } catch (error) {
-      const payload = error.response?.data;
-      const message = extractErrorMessage(payload);
-
-      if (hasTokenError(payload)) {
+      const payload = clientErrorData(error);
+      if (payload?.field === "uid" || payload?.field === "token") {
         setInvalidLinkMessage(
           "This password reset link is invalid or has expired. Request a new reset email and try again.",
         );
         setErrorMessage("");
       } else {
-        setErrorMessage(message);
+        setErrorMessage(
+          payload?.message || "Unable to reset your password. Please try again.",
+        );
       }
     } finally {
       setIsLoading(false);

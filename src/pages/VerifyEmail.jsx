@@ -1,32 +1,10 @@
+import { clientErrorData } from "../lib/requestErrors.js";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import EmailVerificationNotice from "../components/EmailVerificationNotice";
 import { UserContext } from "../context/UserContextObject";
 import { api } from "../lib/api";
 import "../styles/Login.modern.css";
-
-const getMessageFromPayload = (payload, fallback) => {
-  if (!payload) {
-    return fallback;
-  }
-
-  if (typeof payload.detail === "string") {
-    return payload.detail;
-  }
-
-  const firstKey = Object.keys(payload)[0];
-  const firstValue = payload[firstKey];
-
-  if (Array.isArray(firstValue) && firstValue.length > 0) {
-    return firstValue[0];
-  }
-
-  if (typeof firstValue === "string") {
-    return firstValue;
-  }
-
-  return fallback;
-};
 
 export default function VerifyEmail() {
   const { user, authReady, refreshCurrentUser, emailVerified } =
@@ -82,10 +60,8 @@ export default function VerifyEmail() {
 
         setStatus("error");
         setMessage(
-          getMessageFromPayload(
-            error.response?.data,
+          clientErrorData(error)?.message ||
             "This verification link is invalid or has expired. Request a new email and try again.",
-          ),
         );
       }
     };

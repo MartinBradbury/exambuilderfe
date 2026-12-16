@@ -1,3 +1,4 @@
+import { logRequestFailure } from "../lib/requestErrors.js";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -741,7 +742,7 @@ export default function ResultsHistory({
         const nextSessions = Array.isArray(response.data) ? response.data : [];
         setSessions(nextSessions);
       } catch (err) {
-        console.error(err);
+        logRequestFailure("Unable to load session history", err);
         if (isActive) {
           setError("Failed to load your saved sessions.");
         }
@@ -1356,7 +1357,7 @@ export default function ResultsHistory({
         await refreshCurrentUser();
       }
     } catch (resetError) {
-      console.error("Unable to reset performance tracking", resetError);
+      logRequestFailure("Unable to reset performance tracking", resetError);
       setPerformanceResetError(
         "Unable to reset your performance averages right now. Please try again.",
       );
@@ -1418,7 +1419,7 @@ export default function ResultsHistory({
         }
       })
       .catch((err) => {
-        console.error("Failed to fetch Biology curriculum mode:", err);
+        logRequestFailure("Failed to fetch Biology curriculum mode", err);
       });
 
     return () => {
@@ -1525,7 +1526,7 @@ export default function ResultsHistory({
 
         setOverviewTopicCatalog(Array.from(merged.values()));
       } catch (err) {
-        console.error("Failed to fetch overview topics:", err);
+        logRequestFailure("Failed to fetch overview topics", err);
         if (isActive) {
           setOverviewTopicCatalog([]);
         }
@@ -1610,7 +1611,7 @@ export default function ResultsHistory({
 
         setOverviewSubtopicCatalog(Array.from(merged.values()));
       } catch (err) {
-        console.error("Failed to fetch overview subtopics:", err);
+        logRequestFailure("Failed to fetch overview subtopics", err);
         if (isActive) {
           setOverviewSubtopicCatalog([]);
         }

@@ -1,3 +1,4 @@
+import { clientErrorData, generationLimitData, logRequestFailure } from "../lib/requestErrors.js";
 import { useState, useEffect, useContext, useMemo, useCallback } from "react";
 import "../styles/QuestionGenerator.modern.css";
 import {
@@ -505,7 +506,7 @@ export default function QuestionGenerator() {
         if (isCancelled) {
           return;
         }
-        console.error("Failed to fetch Biology curriculum mode:", err);
+        logRequestFailure("Failed to fetch Biology curriculum mode", err);
         setBiologyMode(null);
         setBiologyModeStatus("error");
       });
@@ -581,7 +582,7 @@ export default function QuestionGenerator() {
         if (isCancelled) {
           return;
         }
-        console.error("Failed to fetch topics:", err);
+        logRequestFailure("Failed to fetch topics", err);
         clearTopicSelections();
       }
     };
@@ -652,7 +653,7 @@ export default function QuestionGenerator() {
         if (isCancelled) {
           return;
         }
-        console.error("Failed to fetch subtopics:", e);
+        logRequestFailure("Failed to fetch subtopics", e);
         clearSubtopicSelections();
       }
     };
@@ -721,7 +722,7 @@ export default function QuestionGenerator() {
         if (isCancelled) {
           return;
         }
-        console.error("Failed to fetch subcategories:", e);
+        logRequestFailure("Failed to fetch subcategories", e);
         clearSubcategorySelections();
       }
     };
@@ -858,14 +859,13 @@ export default function QuestionGenerator() {
       setMaxSeenIndex(Math.max(0, (data.questions?.length || 1) - 1));
       applyEntitlementUpdate(data);
     } catch (err) {
-      console.error(err);
+      logRequestFailure("Question generation failed", err);
 
-      if (err.response?.status === 403) {
-        const payload = err.response.data || {};
+      const payload = generationLimitData(err);
+      if (payload) {
         applyEntitlementUpdate(payload);
         setUpgradeState({
-          error:
-            payload.error || "Your free daily question limit has been reached.",
+          error: payload.error,
           plan_type: payload.plan_type || effectivePlanType,
           questions_remaining_today:
             payload.questions_remaining_today ?? numericRemaining,
@@ -878,7 +878,7 @@ export default function QuestionGenerator() {
         setError(BIOLOGY_MODE_MISMATCH_MESSAGE);
       } else {
         setError(
-          err.response?.data?.error ||
+          clientErrorData(err)?.message ||
             "Something went wrong. Please try again.",
         );
       }
@@ -1004,7 +1004,7 @@ export default function QuestionGenerator() {
       setMarkedAnswers(scoredAnswers);
       setFinalFeedback(summaryFeedback);
     } catch (err) {
-      console.error(err);
+      logRequestFailure("Answer marking failed", err);
       alert("Failed to mark answers.");
     } finally {
       setIsBatchMarking(false);
@@ -1037,7 +1037,7 @@ export default function QuestionGenerator() {
       setHasSubmitted(true);
       navigate("/progress");
     } catch (err) {
-      console.error(err);
+      logRequestFailure("Session submission failed", err);
       alert("Failed to save session.");
     } finally {
       setIsSubmittingAll(false);
