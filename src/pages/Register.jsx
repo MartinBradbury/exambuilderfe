@@ -1,7 +1,7 @@
 import PasswordInput from "../components/PasswordInput";
 import { clientErrorData } from "../lib/requestErrors.js";
 // src/pages/Register.jsx
-import { useState, useContext } from "react";
+import { useState, useContext, useLayoutEffect, useRef } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { UserContext } from "../context/UserContextObject";
 import { api } from "../lib/api";
@@ -9,9 +9,12 @@ import "../styles/Register.modern.css";
 
 export default function Register() {
   const navigate = useNavigate();
-  const { login } = useContext(UserContext) || {};
+  const { beginLogin } = useContext(UserContext) || {};
 
   const [errorMessage, setErrorMessage] = useState(null);
+  const attempt = useRef(null);
+  useLayoutEffect(() => () => attempt.current?.abort(), []);
+
   const [isLoading, setIsLoading] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -28,29 +31,32 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isLoading) return;
+    attempt.current?.abort();
+    const controller = new AbortController();
+    attempt.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       // 1) Register -> { refresh, access }
+      const login = await beginLogin(signal);
       const { data } = await api.post("/accounts/register/", formData, {
-        skipAuth: true,
+        skipAuth: true, signal,
       });
       const { access, refresh } = data || {};
       if (!access || !refresh) throw new Error("Missing tokens from register.");
 
-      await login?.(access, refresh);
-      navigate("/");
+      if (signal.aborted) return;
+      const ownsLogin = await login(access, refresh);
+      if (ownsLogin()) navigate("/");
     } catch (error) {
+      if (signal.aborted) return;
       setErrorMessage(
         clientErrorData(error)?.message || "Something went wrong. Please try again.",
       );
-
-      // Clean up partial tokens
-      localStorage.removeItem("accessToken");
-      localStorage.removeItem("refreshToken");
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 

@@ -6,9 +6,11 @@ import { buildAccountUpgradePath } from "../lib/access";
 import "../styles/Account.modern.css";
 
 export default function Progress() {
-  const { hasAnyPaidAccess } = useContext(UserContext) || {};
+  const { authSessionId, hasAnyPaidAccess } = useContext(UserContext) || {};
   const location = useLocation();
-  const initialOverviewLevel = location.state?.initialOverviewLevel || null;
+  const initialOverviewLevel = location.state?.authSessionId === authSessionId
+    ? location.state?.initialOverviewLevel
+    : null;
 
   const handleScrollToTop = () => {
     if (typeof window === "undefined") {

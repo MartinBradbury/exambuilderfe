@@ -17,7 +17,6 @@ import {
   YAxis,
 } from "recharts";
 import { UserContext } from "../context/UserContextObject";
-import { api } from "../lib/api";
 import { ALEVEL_QUALIFICATION, buildAccountUpgradePath, getQualificationLabel } from "../lib/access";
 import {
   BIOLOGY_CURRICULUM_MODE_SHARED,
@@ -650,7 +649,7 @@ export default function ResultsHistory({
   afterOverviewAction = null,
   placeResultsToolbarAfterOverview = false,
 }) {
-  const { user, refreshCurrentUser, hasAccessToQualification } =
+  const { api, authSessionId, user, refreshCurrentUser, hasAccessToQualification } =
     useContext(UserContext) || {};
   const [sessions, setSessions] = useState([]);
   const [expandedSessionId, setExpandedSessionId] = useState(null);
@@ -735,7 +734,7 @@ export default function ResultsHistory({
     const fetchSessions = async () => {
       try {
         const response = await api.get("/api/user-sessions/");
-        if (!isActive) {
+        if (!isActive || !api.isCurrent()) {
           return;
         }
 
@@ -743,11 +742,11 @@ export default function ResultsHistory({
         setSessions(nextSessions);
       } catch (err) {
         logRequestFailure("Unable to load session history", err);
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setError("Failed to load your saved sessions.");
         }
       } finally {
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setLoading(false);
         }
       }
@@ -758,7 +757,7 @@ export default function ResultsHistory({
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [api]);
 
   const examBoardOptions = useMemo(
     () =>
@@ -1352,17 +1351,19 @@ export default function ResultsHistory({
 
     try {
       await api.post("/accounts/reset-performance-tracking/");
+      if (!api.isCurrent()) return;
 
       if (refreshCurrentUser) {
         await refreshCurrentUser();
       }
     } catch (resetError) {
+      if (!api.isCurrent()) return;
       logRequestFailure("Unable to reset performance tracking", resetError);
       setPerformanceResetError(
         "Unable to reset your performance averages right now. Please try again.",
       );
     } finally {
-      setIsResettingPerformance(false);
+      if (api.isCurrent()) setIsResettingPerformance(false);
     }
   };
 
@@ -1414,7 +1415,7 @@ export default function ResultsHistory({
 
     fetchBiologyCurriculumMode(api)
       .then((mode) => {
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setBiologyMode(mode);
         }
       })
@@ -1425,7 +1426,7 @@ export default function ResultsHistory({
     return () => {
       isActive = false;
     };
-  }, [selectedOverviewSection?.levelKey]);
+  }, [api, selectedOverviewSection?.levelKey]);
 
   useEffect(() => {
     let isActive = true;
@@ -1493,7 +1494,7 @@ export default function ResultsHistory({
           }),
         );
 
-        if (!isActive) {
+        if (!isActive || !api.isCurrent()) {
           return;
         }
 
@@ -1527,7 +1528,7 @@ export default function ResultsHistory({
         setOverviewTopicCatalog(Array.from(merged.values()));
       } catch (err) {
         logRequestFailure("Failed to fetch overview topics", err);
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setOverviewTopicCatalog([]);
         }
       }
@@ -1539,6 +1540,7 @@ export default function ResultsHistory({
       isActive = false;
     };
   }, [
+    api,
     overviewCurriculumMode,
     overviewQualification,
     selectedOverviewExamBoard,
@@ -1589,7 +1591,7 @@ export default function ResultsHistory({
           }),
         );
 
-        if (!isActive) {
+        if (!isActive || !api.isCurrent()) {
           return;
         }
 
@@ -1612,7 +1614,7 @@ export default function ResultsHistory({
         setOverviewSubtopicCatalog(Array.from(merged.values()));
       } catch (err) {
         logRequestFailure("Failed to fetch overview subtopics", err);
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setOverviewSubtopicCatalog([]);
         }
       }
@@ -1624,6 +1626,7 @@ export default function ResultsHistory({
       isActive = false;
     };
   }, [
+    api,
     overviewCurriculumMode,
     overviewQualification,
     selectedOverviewExamBoard,
@@ -2349,6 +2352,7 @@ export default function ResultsHistory({
                         to="/question-generator"
                         className="btn btn--primary"
                         state={{
+                          authSessionId,
                           resumeSession: {
                             sessionId: session.id,
                             topicName: session.topicLabel,

@@ -1,15 +1,18 @@
 import PasswordInput from "../components/PasswordInput";
 import { clientErrorData } from "../lib/requestErrors.js";
-import { useState, useContext } from "react";
+import { useState, useContext, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { UserContext } from "../context/UserContextObject";
 import { api } from "../lib/api";
 import "../styles/Login.modern.css";
 
 export default function Login() {
-  const { login } = useContext(UserContext) || {};
+  const { beginLogin } = useContext(UserContext) || {};
   const navigate = useNavigate();
   const location = useLocation();
+
+  const attempt = useRef(null);
+  useLayoutEffect(() => () => attempt.current?.abort(), []);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -28,27 +31,34 @@ export default function Login() {
     e.preventDefault();
     if (isLoading) return;
 
+    attempt.current?.abort();
+    const controller = new AbortController();
+    attempt.current = controller;
+    const { signal } = controller;
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
       // POST /accounts/login/ expects { email, password } per your serializer
+      const login = await beginLogin(signal);
       const { data } = await api.post("/accounts/login/", formData, {
-        skipAuth: true,
+        skipAuth: true, signal,
       });
 
       const { access, refresh } = data || {};
       if (!access || !refresh) throw new Error("Login failed (no tokens).");
 
-      await login?.(access, refresh);
-      navigate("/");
+      if (signal.aborted) return;
+      const ownsLogin = await login(access, refresh);
+      if (ownsLogin()) navigate("/");
     } catch (error) {
+      if (signal.aborted) return;
       const fallback = [400, 401].includes(error?.response?.status)
         ? "Invalid email or password."
         : "Unable to sign in right now. Please try again.";
       setErrorMessage(clientErrorData(error)?.message || fallback);
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   };
 

@@ -1,3 +1,4 @@
+import { memory } from "./authFixtures.test-helper.js";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -10,6 +11,9 @@ import {
 } from "./access.js";
 import {
   buildCheckoutRequest,
+  startCheckout,
+  matchCheckout,
+  clearCheckouts,
   confirmCheckoutEntitlement,
   getPurchaseAriaLabel,
   getPurchaseButtonText,
@@ -164,5 +168,39 @@ describe("confirmCheckoutEntitlement", () => {
       isCancelled: () => true,
     });
     assert.equal(cancelled, "cancelled");
+  });
+});
+
+describe("checkout return ownership", () => {
+  it("matches both URLs to one login, attempt and qualification, including across tabs", () => {
+    const storage = memory();
+    const start = (q) => startCheckout(storage, "one", ORIGIN, q);
+    const params = (url) => new URL(url).searchParams;
+    const old = start(GCSE_QUALIFICATION);
+    const next = start(ALEVEL_PHYSICS_QUALIFICATION);
+    assert.equal(matchCheckout(storage, "one", params(old.success_url)), null);
+    assert.equal(matchCheckout(storage, "one", params(old.cancel_url)), null);
+    const current = params(next.success_url);
+    assert.ok(current.get("attempt"));
+    assert.equal(matchCheckout(storage, "two", current), null);
+    const changed = new URLSearchParams(current);
+    changed.set("qualification", GCSE_QUALIFICATION);
+    assert.equal(matchCheckout(storage, "one", changed), null);
+    const match = matchCheckout(storage, "one", current);
+    assert.equal(match.qualification, ALEVEL_PHYSICS_QUALIFICATION);
+    matchCheckout(storage, "one", params(next.cancel_url)).finish();
+    assert.ok(!match.active());
+    assert.equal(matchCheckout(storage, "one", current), null);
+  });
+
+  it("expires abandoned markers and removes only the departing account's markers", () => {
+    const storage = memory();
+    const old = startCheckout(storage, "one", ORIGIN, GCSE_QUALIFICATION, 0);
+    assert.equal(matchCheckout(storage, "one", new URL(old.success_url).searchParams), null);
+    assert.equal(storage.length, 0);
+    startCheckout(storage, "one", ORIGIN, GCSE_QUALIFICATION);
+    startCheckout(storage, "two", ORIGIN, GCSE_QUALIFICATION);
+    clearCheckouts(storage, "one");
+    assert.equal(storage.length, 1);
   });
 });

@@ -1,7 +1,6 @@
 import { clientErrorData } from "../lib/requestErrors.js";
 import { useContext, useState } from "react";
 import { UserContext } from "../context/UserContextObject";
-import { api } from "../lib/api";
 import "../styles/EmailVerificationNotice.css";
 
 export default function EmailVerificationNotice({
@@ -9,7 +8,7 @@ export default function EmailVerificationNotice({
   description = "Keep your account details confirmed and make sure you can receive account emails and updates.",
   className = "",
 }) {
-  const { user, emailVerified, refreshCurrentUser } =
+  const { api, user, emailVerified, refreshCurrentUser } =
     useContext(UserContext) || {};
   const [isResending, setIsResending] = useState(false);
   const [resendMessage, setResendMessage] = useState("");
@@ -30,6 +29,7 @@ export default function EmailVerificationNotice({
 
     try {
       const { data } = await api.post("/accounts/email-verification/resend/");
+      if (!api.isCurrent()) return;
       const detail =
         data?.detail === "Email is already verified."
           ? "Email is already verified."
@@ -44,12 +44,13 @@ export default function EmailVerificationNotice({
         await refreshCurrentUser?.();
       }
     } catch (error) {
+      if (!api.isCurrent()) return;
       setResendError(
         clientErrorData(error)?.message ||
           "Unable to resend verification email right now.",
       );
     } finally {
-      setIsResending(false);
+      if (api.isCurrent()) setIsResending(false);
     }
   };
 

@@ -3,7 +3,6 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import EmailVerificationNotice from "../components/EmailVerificationNotice";
 import { UserContext } from "../context/UserContextObject";
-import { api } from "../lib/api";
 import { applyThemePreference, getPreferredTheme } from "../lib/theme";
 import {
   ALEVEL_CHEMISTRY_QUALIFICATION,
@@ -20,11 +19,11 @@ import {
   hasAccessToQualification,
 } from "../lib/access";
 import {
-  buildCheckoutRequest,
+  startCheckout,
   confirmCheckoutEntitlement,
   getPurchaseAriaLabel,
   getPurchaseButtonText,
-  resolvePurchasedQualification,
+  matchCheckout,
 } from "../lib/checkout";
 import {
   buildPerformanceSummary,
@@ -35,8 +34,6 @@ import {
   getSessionQualification,
 } from "../lib/qualifications";
 import "../styles/Account.modern.css";
-
-const PENDING_CHECKOUT_KEY = "pendingCheckoutQualification";
 
 const MODULE_DESCRIPTIONS = {
   [GCSE_QUALIFICATION]:
@@ -76,6 +73,8 @@ const SectionTitle = ({ title }) => (
 
 export default function Account() {
   const {
+    api,
+    authSessionId,
     user,
     authReady,
     refreshCurrentUser,
@@ -200,29 +199,36 @@ export default function Account() {
     retryTimeoutsRef.current.forEach((timeoutId) => clearTimeout(timeoutId));
     retryTimeoutsRef.current = [];
 
-    if (checkoutState === "cancelled") {
-      window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
-      setStatusBanner("Checkout was cancelled. Your access has not changed.");
+    if (!checkoutState) {
+      setStatusBanner("");
       return;
     }
-
-    if (checkoutState !== "success") {
+    let attempt;
+    try {
+      attempt = matchCheckout(window.localStorage, authSessionId, searchParams);
+    } catch {
+      // Access to localStorage itself can be blocked by the browser.
       setStatusBanner("");
+      return;
+    }
+    if (!attempt || !api.isCurrent()) {
+      setStatusBanner("");
+      return;
+    }
+    if (checkoutState === "cancelled") {
+      attempt.finish();
+      setStatusBanner("Checkout was cancelled. Check your account for current access.");
       return;
     }
 
     let isActive = true;
-    const purchasedQualification = resolvePurchasedQualification(
-      upgradeQualificationParam,
-      window.sessionStorage.getItem(PENDING_CHECKOUT_KEY),
-    );
+    const current = () => isActive && api.isCurrent() && attempt.active();
+    const purchasedQualification = attempt.qualification;
     const waitAndTrack = (ms) =>
       new Promise((resolve) => {
         retryTimeoutsRef.current.push(window.setTimeout(resolve, ms));
       });
-    const successMessage = purchasedQualification
-      ? `Payment received. ${getQualificationLabel(purchasedQualification)} access is now active.`
-      : "Payment received. Your access has been updated.";
+    const successMessage = `${getQualificationLabel(purchasedQualification)} access is active.`;
 
     const checkStatus = async () => {
       if (!refreshCurrentUser) {
@@ -234,32 +240,30 @@ export default function Account() {
         refreshUser: refreshCurrentUser,
         qualification: purchasedQualification,
         wait: waitAndTrack,
-        isCancelled: () => !isActive,
+        isCancelled: () => !current(),
         onPending: (refreshFailed) => {
-          if (isActive) {
+          if (current()) {
             setStatusBanner(
               refreshFailed
-                ? "We could not confirm your payment yet. Retrying..."
-                : "Your payment is still being processed. Please refresh in a moment if your plan has not updated yet.",
+                ? "We could not confirm access yet. Retrying..."
+                : "Access is not yet confirmed. Please refresh your account in a moment.",
             );
           }
         },
       });
 
-      if (!isActive) {
-        return;
-      }
+      if (!isActive || !api.isCurrent()) return;
+      setIsRefreshingStatus(false);
+      if (!attempt.active()) return;
 
       if (outcome === "confirmed") {
-        window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+        attempt.finish();
         setStatusBanner(successMessage);
       } else if (outcome === "error") {
         setStatusBanner(
-          "We could not confirm your payment yet. Please refresh your account in a moment.",
+          "We could not confirm access yet. Please refresh your account in a moment.",
         );
       }
-
-      setIsRefreshingStatus(false);
     };
 
     checkStatus();
@@ -268,11 +272,13 @@ export default function Account() {
       isActive = false;
     };
   }, [
+    api,
+    authSessionId,
+    searchParams,
     authReady,
     checkoutState,
     isLoggedIn,
     refreshCurrentUser,
-    upgradeQualificationParam,
   ]);
 
   useEffect(() => {
@@ -291,7 +297,7 @@ export default function Account() {
       try {
         const response = await api.get("/api/user-sessions/");
 
-        if (!isActive) {
+        if (!isActive || !api.isCurrent()) {
           return;
         }
 
@@ -301,13 +307,13 @@ export default function Account() {
       } catch (error) {
         logRequestFailure("Unable to load performance sessions", error);
 
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setPerformanceError(
             "Unable to load your performance summary right now.",
           );
         }
       } finally {
-        if (isActive) {
+        if (isActive && api.isCurrent()) {
           setIsLoadingPerformance(false);
         }
       }
@@ -318,7 +324,7 @@ export default function Account() {
     return () => {
       isActive = false;
     };
-  }, [authReady, isLoggedIn]);
+  }, [api, authReady, isLoggedIn]);
 
   const trackedPerformanceSessions = useMemo(
     () =>
@@ -489,12 +495,17 @@ export default function Account() {
     setCreatingCheckoutFor(qualification);
     setCheckoutError("");
 
+    let attempt;
     try {
-      const checkoutRequest = buildCheckoutRequest(
+      if (!api.isCurrent()) return;
+      const checkoutRequest = startCheckout(
+        window.localStorage,
+        authSessionId,
         window.location.origin,
         qualification,
       );
-      window.sessionStorage.setItem(PENDING_CHECKOUT_KEY, qualification);
+      attempt = matchCheckout(window.localStorage, authSessionId,
+        new URL(checkoutRequest.success_url).searchParams);
 
       const { data } = await api.post(
         "/accounts/billing/create-checkout-session/",
@@ -505,11 +516,21 @@ export default function Account() {
         throw new Error("Unable to start checkout.");
       }
 
-      window.location.assign(data.checkout_url);
+      if (!api.isCurrent()) return;
+      if (!attempt?.active()) {
+        setCreatingCheckoutFor(null);
+        setCheckoutError("Checkout is no longer active. Please check your account.");
+        return;
+      }
+      if (api.isCurrent()) window.location.assign(data.checkout_url);
     } catch (error) {
+      if (!api.isCurrent() || (attempt && !attempt.active())) {
+        if (api.isCurrent()) setCreatingCheckoutFor(null);
+        return;
+      }
+      attempt?.finish();
       logRequestFailure("Unable to create checkout session", error);
       if (error.response?.status === 409) {
-        window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
         setCheckoutError(
           clientErrorData(error)?.message ||
             `This account already has ${qualificationLabel} access.`,
@@ -524,12 +545,11 @@ export default function Account() {
           );
         }
 
-        setCreatingCheckoutFor(null);
+        if (api.isCurrent()) setCreatingCheckoutFor(null);
         return;
       }
 
       if (error.response?.status === 403) {
-        window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
         setCheckoutError(
           clientErrorData(error)?.message ||
             "Unable to start payment setup right now. Please try again.",
@@ -544,11 +564,10 @@ export default function Account() {
           );
         }
 
-        setCreatingCheckoutFor(null);
+        if (api.isCurrent()) setCreatingCheckoutFor(null);
         return;
       }
 
-      window.sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
       setCheckoutError(
         clientErrorData(error)?.message ||
           "Unable to start payment setup right now. Please try again.",
@@ -567,15 +586,17 @@ export default function Account() {
 
     try {
       await api.post("/accounts/reset-performance-tracking/");
+      if (!api.isCurrent()) return;
       await refreshCurrentUser?.();
-      setIsTrackingResetModalOpen(false);
+      if (api.isCurrent()) setIsTrackingResetModalOpen(false);
     } catch (error) {
+      if (!api.isCurrent()) return;
       logRequestFailure("Unable to start a new tracking period", error);
       setTrackingResetError(
         "Unable to start a new tracking period right now. Please try again.",
       );
     } finally {
-      setIsStartingNewTrackingPeriod(false);
+      if (api.isCurrent()) setIsStartingNewTrackingPeriod(false);
     }
   };
 
@@ -841,6 +862,7 @@ export default function Account() {
                       <Link
                         to="/progress"
                         state={{
+                          authSessionId,
                           initialOverviewLevel:
                             getOverviewLevelForQualification(
                               activeSummaryQualification,

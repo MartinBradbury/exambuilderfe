@@ -8,7 +8,6 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { UserContext } from "../context/UserContextObject";
-import { api } from "../lib/api";
 import {
   ALEVEL_QUALIFICATION,
   buildAccountUpgradePath,
@@ -68,6 +67,8 @@ const formatCountdown = (totalSeconds) => {
 
 export default function QuestionGenerator() {
   const {
+    api,
+    authSessionId,
     user,
     hasAccessToQualification,
     questionsRemainingToday,
@@ -138,7 +139,9 @@ export default function QuestionGenerator() {
   const isEssayModeAvailable = isEssayAvailableFor(qualification, examBoard);
   const isEssayMode =
     isEssayModeAvailable && questionMode === QUESTION_MODE_ESSAY;
-  const resumeSession = location.state?.resumeSession || null;
+  const resumeSession = location.state?.authSessionId === authSessionId
+    ? location.state?.resumeSession
+    : null;
 
   const numericRemaining =
     questionsRemainingToday == null ? null : Number(questionsRemainingToday);
@@ -496,14 +499,14 @@ export default function QuestionGenerator() {
 
     fetchBiologyCurriculumMode(api)
       .then((mode) => {
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         setBiologyMode(mode);
         setBiologyModeStatus("ready");
       })
       .catch((err) => {
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         logRequestFailure("Failed to fetch Biology curriculum mode", err);
@@ -514,7 +517,7 @@ export default function QuestionGenerator() {
     return () => {
       isCancelled = true;
     };
-  }, [authReady, biologyModeRefreshKey, hasSelectedQualification, isBiology]);
+  }, [api, authReady, biologyModeRefreshKey, hasSelectedQualification, isBiology]);
 
   // Selected IDs belong to one curriculum mode only.
   useEffect(() => {
@@ -572,14 +575,14 @@ export default function QuestionGenerator() {
                 : undefined,
             });
         const { data } = await api.get(endpoint, { params });
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         setTopics(data || []);
         setSelectedTopic("");
         clearSubtopicSelections();
       } catch (err) {
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         logRequestFailure("Failed to fetch topics", err);
@@ -591,6 +594,7 @@ export default function QuestionGenerator() {
       isCancelled = true;
     };
   }, [
+    api,
     authReady,
     curriculumMode,
     examBoard,
@@ -643,14 +647,14 @@ export default function QuestionGenerator() {
               parentId: selectedTopic,
             });
         const { data } = await api.get(endpoint, { params });
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         setSubtopics(data || []);
         setSelectedSubtopic("");
         clearSubcategorySelections();
       } catch (e) {
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         logRequestFailure("Failed to fetch subtopics", e);
@@ -662,6 +666,7 @@ export default function QuestionGenerator() {
       isCancelled = true;
     };
   }, [
+    api,
     curriculumMode,
     examBoard,
     isGcse,
@@ -713,13 +718,13 @@ export default function QuestionGenerator() {
               parentId: selectedSubtopic,
             });
         const { data } = await api.get(endpoint, { params });
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         setSubcategories(data || []);
         setSelectedSubcategory("");
       } catch (e) {
-        if (isCancelled) {
+        if (isCancelled || !api.isCurrent()) {
           return;
         }
         logRequestFailure("Failed to fetch subcategories", e);
@@ -731,6 +736,7 @@ export default function QuestionGenerator() {
       isCancelled = true;
     };
   }, [
+    api,
     curriculumMode,
     examBoard,
     isGcse,
@@ -853,12 +859,14 @@ export default function QuestionGenerator() {
       });
 
       const { data } = await api.post("/api/generate-questions/", payload);
+      if (!api.isCurrent()) return;
 
       setQuestions(data.questions);
       setSessionId(data.session_id);
       setMaxSeenIndex(Math.max(0, (data.questions?.length || 1) - 1));
       applyEntitlementUpdate(data);
     } catch (err) {
+      if (!api.isCurrent()) return;
       logRequestFailure("Question generation failed", err);
 
       const payload = generationLimitData(err);
@@ -883,7 +891,7 @@ export default function QuestionGenerator() {
         );
       }
     } finally {
-      setLoading(false);
+      if (api.isCurrent()) setLoading(false);
     }
   };
 
@@ -933,6 +941,7 @@ export default function QuestionGenerator() {
         "/api/mark-answer/",
         markingPayload,
       );
+      if (!api.isCurrent()) return;
 
       const nextFeedback = {};
       if (isEssayMode) {
@@ -1004,10 +1013,11 @@ export default function QuestionGenerator() {
       setMarkedAnswers(scoredAnswers);
       setFinalFeedback(summaryFeedback);
     } catch (err) {
+      if (!api.isCurrent()) return;
       logRequestFailure("Answer marking failed", err);
       alert("Failed to mark answers.");
     } finally {
-      setIsBatchMarking(false);
+      if (api.isCurrent()) setIsBatchMarking(false);
     }
   };
 
@@ -1032,15 +1042,17 @@ export default function QuestionGenerator() {
         answers: markedAnswers,
         feedback: submissionFeedback,
       });
+      if (!api.isCurrent()) return;
 
       setAllowNavigation(true);
       setHasSubmitted(true);
       navigate("/progress");
     } catch (err) {
+      if (!api.isCurrent()) return;
       logRequestFailure("Session submission failed", err);
       alert("Failed to save session.");
     } finally {
-      setIsSubmittingAll(false);
+      if (api.isCurrent()) setIsSubmittingAll(false);
     }
   };
 

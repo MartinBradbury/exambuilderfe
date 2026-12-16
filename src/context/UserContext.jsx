@@ -1,131 +1,104 @@
 import { logRequestFailure } from "../lib/requestErrors.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { jwtDecode } from "jwt-decode";
-import { AUTH_LOGOUT_EVENT, api } from "../lib/api";
-import {
-  getQualificationAccessState,
-  hasAccessToQualification,
-} from "../lib/access";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { API_BASE_URL } from "../lib/api";
+import { createSessions, isGuest, obsolete } from "../lib/authSession";
+import { createAuthClient } from "../lib/authClient";
+import { getQualificationAccessState, hasAccessToQualification } from "../lib/access";
 import { UserContext } from "./UserContextObject";
 
-export const UserProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [authReady, setAuthReady] = useState(false);
+// Accessing window.localStorage itself can throw when storage is disabled.
+const sessions = createSessions({
+  get length() { return window.localStorage.length; },
+  key: (index) => window.localStorage.key(index),
+  getItem: (key) => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+  removeItem: (key) => window.localStorage.removeItem(key),
+}, window, navigator.locks);
 
-  const clearAuthState = useCallback(() => {
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("refreshToken");
-    localStorage.removeItem("user");
-    setUser(null);
-  }, []);
-
-  const refreshCurrentUser = useCallback(async () => {
-    const accessToken = localStorage.getItem("accessToken");
-
-    if (!accessToken) {
-      setUser(null);
-      return null;
+export function UserProvider({ children }) {
+  const id = useSyncExternalStore(sessions.subscribe, sessions.current);
+  const [failed, setFailed] = useState(false);
+  const initialise = useCallback(async () => {
+    setFailed(false);
+    try {
+      await sessions.initialise();
+    } catch {
+      setFailed(true);
     }
-
-    const { data } = await api.get("/accounts/user/");
-    setUser(data);
-    localStorage.setItem("user", JSON.stringify(data));
-    return data;
   }, []);
 
   useEffect(() => {
-    let isMounted = true;
+    initialise();
+  }, [id, initialise]);
 
-    const initializeUser = async () => {
-      const token = localStorage.getItem("accessToken");
+  if (failed) return <Recovery retry={initialise} />;
+  if (!id) return null;
 
-      if (!token) {
-        if (isMounted) setAuthReady(true);
-        return;
-      }
+  // Remount the entire route tree on login/logout, never on token rotation.
+  return <SessionProvider key={id} id={id}>{children}</SessionProvider>;
+}
 
-      try {
-        const decoded = jwtDecode(token);
-        if (decoded.exp * 1000 < Date.now()) {
-          clearAuthState();
-          return;
-        }
-
-        if (isMounted) {
-          setUser(decoded);
-        }
-
-        await refreshCurrentUser();
-      } catch (err) {
-        logRequestFailure("Error restoring session", err);
-        clearAuthState();
-      } finally {
-        if (isMounted) setAuthReady(true);
-      }
-    };
-
-    const handleForcedLogout = () => {
-      clearAuthState();
-      if (isMounted) setAuthReady(true);
-    };
-
-    window.addEventListener(AUTH_LOGOUT_EVENT, handleForcedLogout);
-    initializeUser();
-
-    return () => {
-      isMounted = false;
-      window.removeEventListener(AUTH_LOGOUT_EVENT, handleForcedLogout);
-    };
-  }, [clearAuthState, refreshCurrentUser]);
-
-  const login = useCallback(
-    async (accessToken, refreshToken) => {
-      localStorage.setItem("accessToken", accessToken);
-      if (refreshToken) {
-        localStorage.setItem("refreshToken", refreshToken);
-      }
-
-      try {
-        const decoded = jwtDecode(accessToken);
-        setUser(decoded);
-      } catch (err) {
-        logRequestFailure("Error decoding token", err);
-      }
-
-      setAuthReady(false);
-      try {
-        return await refreshCurrentUser();
-      } finally {
-        setAuthReady(true);
-      }
-    },
-    [refreshCurrentUser],
+function Recovery({ retry, logout }) {
+  return (
+    <main className="container py-5" role="alert">
+      <p>We could not restore your session. Check your connection and try again.</p>
+      <button className="btn btn-primary" onClick={retry}>Try again</button>
+      {logout && <button className="btn btn-link" onClick={logout}>Sign out</button>}
+    </main>
   );
+}
+
+function SessionProvider({ id, children }) {
+  const client = useMemo(() => createAuthClient(sessions, id, API_BASE_URL), [id]);
+  const [user, setUser] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const authReady = isGuest(id) || Boolean(user);
+  const logout = client.logout;
+
+  useEffect(() => {
+    const unsubscribe = sessions.subscribe(client.invalidate);
+    client.invalidate();
+    return () => {
+      unsubscribe();
+      client.invalidate();
+    };
+  }, [client]);
+
+  const refreshCurrentUser = useCallback(async () => {
+    if (isGuest(id)) return null;
+    const profile = await client.profile();
+    if (!sessions.owns(id)) throw obsolete();
+    setUser(profile);
+    return profile;
+  }, [client, id]);
+
+  const restore = useCallback(async () => {
+    setFailed(false);
+    try {
+      await refreshCurrentUser();
+    } catch (error) {
+      if (sessions.owns(id)) {
+        logRequestFailure("Error restoring session", error);
+        setFailed(true);
+      }
+    }
+  }, [id, refreshCurrentUser]);
+
+  useEffect(() => { restore(); }, [restore]);
+
+  const beginLogin = useCallback(async (signal) => {
+    const commit = await sessions.beginLogin(id, signal);
+    return async (access, refresh) => {
+      const next = await commit(access, refresh);
+      return () => sessions.owns(next);
+    };
+  }, [id]);
 
   const updateEntitlement = useCallback((updates) => {
-    if (!updates || Object.keys(updates).length === 0) {
-      return;
+    if (updates && sessions.owns(id)) {
+      setUser((current) => current ? { ...current, ...updates } : null);
     }
-
-    setUser((currentUser) => ({
-      ...(currentUser || {}),
-      ...updates,
-    }));
-  }, []);
-
-  const logout = useCallback(async () => {
-    const refreshToken = localStorage.getItem("refreshToken");
-
-    if (refreshToken) {
-      try {
-        await api.post("/accounts/logout/", { refresh: refreshToken });
-      } catch (err) {
-        logRequestFailure("Error blacklisting token", err);
-      }
-    }
-
-    clearAuthState();
-  }, [clearAuthState]);
+  }, [id]);
 
   const contextValue = useMemo(() => {
     const planType = user?.plan_type ?? null;
@@ -134,8 +107,10 @@ export const UserProvider = ({ children }) => {
       getQualificationAccessState(user);
 
     return {
+      api: client.api,
+      authSessionId: id,
       user,
-      login,
+      beginLogin,
       logout,
       authReady,
       refreshCurrentUser,
@@ -152,9 +127,11 @@ export const UserProvider = ({ children }) => {
         hasAccessToQualification(user, qualification),
       questionsRemainingToday: user?.questions_remaining_today ?? null,
     };
-  }, [authReady, login, logout, refreshCurrentUser, updateEntitlement, user]);
+  }, [client, id, authReady, beginLogin, logout, refreshCurrentUser, updateEntitlement, user]);
 
+  if (failed) return <Recovery retry={restore} logout={logout} />;
+  if (!authReady) return <p role="status">Restoring your session...</p>;
   return (
     <UserContext.Provider value={contextValue}>{children}</UserContext.Provider>
   );
-};
+}
