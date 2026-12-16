@@ -34,7 +34,7 @@ jobs:
             - name: Test
               run: |
                   npm test
-                  node --test scripts/verify-staging.test.mjs
+                  node --test scripts/verify-staging.test.mjs scripts/deploy-staging.test.mjs
 
             - name: Build for staging
               env:
@@ -68,7 +68,7 @@ jobs:
             - name: Install pinned Netlify CLI
               run: npm install --prefix "$RUNNER_TEMP/netlify" --no-save --no-audit --no-fund netlify-cli@27.29.0
 
-            - name: Deploy to Netlify staging
+            - name: Verify draft, publish by ID and verify staging
               shell: bash
               env:
                   NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -76,21 +76,4 @@ jobs:
               run: |
                   test -n "$NETLIFY_AUTH_TOKEN"
                   test -n "$NETLIFY_SITE_ID"
-                  # --prod publishes to the selected site's live URL. Check its ID first.
-                  curl --fail --silent --show-error --max-time 20 \
-                    -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
-                    https://api.netlify.com/api/v1/sites/exambuilder-staging.netlify.app \
-                    | jq -es 'length == 1 and .[0].id == env.NETLIFY_SITE_ID' >/dev/null
-                  sha256sum --check "$RUNNER_TEMP/staging.sha256"
-                  "$RUNNER_TEMP/netlify/node_modules/.bin/netlify" deploy \
-                    --no-build \
-                    --prod \
-                    --dir=dist \
-                    --site="$NETLIFY_SITE_ID" \
-                    --message="Staging deployment from ${GITHUB_REF_NAME}"
-
-            - name: Verify published staging JavaScript
-              shell: bash
-              run: |
-                  sha256sum --check "$RUNNER_TEMP/staging.sha256"
-                  node scripts/verify-staging.mjs
+                  node scripts/deploy-staging.mjs

@@ -26,6 +26,28 @@ test("accepts the matching staging entry point and JS chunks", async () => {
   await verifyPublishedBuild(html, assets, serve(assets));
 });
 
+const hud = '<script async src="/.netlify/scripts/hud?variant=public" data-nf-variant="public"></script>';
+
+test("accepts Netlify's trailing public HUD and still checks application bytes", async () => {
+  await verifyPublishedBuild(html, assets, serve(assets, html + hud));
+  const changed = new Map(assets).set(entry, Buffer.from("changed"));
+  await assert.rejects(verifyPublishedBuild(html, assets, serve(changed, html + hud)), /bytes differ/);
+});
+
+test("only permits one exact trailing HUD alongside the expected scripts", async () => {
+  for (const page of [
+    html + hud + hud,
+    hud + html,
+    html + hud.replace("variant=public", "variant=other"),
+    html + hud.replace("/.netlify/", "https://example.invalid/.netlify/"),
+    html + '<script src="/assets/unexpected.js"></script>' + hud,
+    html.replace("index-sample", "index-old") + hud,
+    hud,
+  ]) {
+    await assert.rejects(verifyPublishedBuild(html, assets, serve(assets, page)), /references/);
+  }
+});
+
 test("rejects a stale homepage even if the expected asset is available", async () => {
   const stale = html.replace("index-sample", "index-old");
   await assert.rejects(verifyPublishedBuild(html, assets, serve(assets, stale)), /references/);
