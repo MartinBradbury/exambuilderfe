@@ -32,7 +32,9 @@ jobs:
               run: npm run lint
 
             - name: Test
-              run: npm test
+              run: |
+                  npm test
+                  node --test scripts/verify-staging.test.mjs
 
             - name: Build for staging
               env:
@@ -43,10 +45,11 @@ jobs:
                   npm run build
 
             - name: Verify staging API URL
+              shell: bash
               run: |
                   if ! grep -rqF \
                     "https://exambuilder-staging-e3f9e4c51418.herokuapp.com" \
-                    dist; then
+                    dist/assets/*.js; then
                     echo "Staging API URL not found in build."
                     exit 1
                   fi
@@ -58,15 +61,36 @@ jobs:
                     exit 1
                   fi
 
+                  # Keep the validated files' fingerprints outside the upload directory.
+                  sha256sum dist/index.html dist/assets/*.js | tee "$RUNNER_TEMP/staging.sha256"
+
+            # Use setup-node's Node 24, not the project's local Node 22.12 binary.
+            - name: Install pinned Netlify CLI
+              run: npm install --prefix "$RUNNER_TEMP/netlify" --no-save --no-audit --no-fund netlify-cli@27.29.0
+
             - name: Deploy to Netlify staging
+              shell: bash
               env:
                   NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
                   NETLIFY_SITE_ID: ${{ vars.NETLIFY_STAGING_SITE_ID }}
               run: |
                   test -n "$NETLIFY_AUTH_TOKEN"
                   test -n "$NETLIFY_SITE_ID"
-                  npx --yes netlify-cli@latest deploy \
+                  # --prod publishes to the selected site's live URL. Check its ID first.
+                  curl --fail --silent --show-error --max-time 20 \
+                    -H "Authorization: Bearer $NETLIFY_AUTH_TOKEN" \
+                    https://api.netlify.com/api/v1/sites/exambuilder-staging.netlify.app \
+                    | jq -es 'length == 1 and .[0].id == env.NETLIFY_SITE_ID' >/dev/null
+                  sha256sum --check "$RUNNER_TEMP/staging.sha256"
+                  "$RUNNER_TEMP/netlify/node_modules/.bin/netlify" deploy \
+                    --no-build \
                     --prod \
                     --dir=dist \
                     --site="$NETLIFY_SITE_ID" \
                     --message="Staging deployment from ${GITHUB_REF_NAME}"
+
+            - name: Verify published staging JavaScript
+              shell: bash
+              run: |
+                  sha256sum --check "$RUNNER_TEMP/staging.sha256"
+                  node scripts/verify-staging.mjs
