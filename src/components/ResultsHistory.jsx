@@ -25,6 +25,7 @@ import {
 } from "../lib/biologyCurriculum";
 import {
   buildALevelCurriculumRequest,
+  canPractiseSession,
   getQualificationForOverviewLevelKey,
   getSessionOverviewLevelKey,
   getSessionQualification,
@@ -112,6 +113,9 @@ const getExamBoardKey = (value) => {
 
   return "other";
 };
+
+const canRepeatSession = (session) =>
+  canPractiseSession(getSessionQualification(session), session.exam_board);
 
 const formatExamBoardHeading = (examBoardKey) => {
   if (examBoardKey === "ocr") {
@@ -764,6 +768,7 @@ export default function ResultsHistory({
       Array.from(
         new Set(
           sessions
+            .filter(canRepeatSession)
             .map((session) => session.exam_board)
             .filter((value) => typeof value === "string" && value.trim()),
         ),
@@ -777,7 +782,8 @@ export default function ResultsHistory({
         .filter((session) => {
           if (
             examBoardFilter !== "all" &&
-            normalizeText(session.exam_board) !== normalizeText(examBoardFilter)
+            (!canRepeatSession(session) ||
+              normalizeText(session.exam_board) !== normalizeText(examBoardFilter))
           ) {
             return false;
           }
@@ -1384,18 +1390,18 @@ export default function ResultsHistory({
   const overviewQualification = getQualificationForLevelKey(
     selectedOverviewSection?.levelKey,
   );
-  const overviewExamBoardKeys = OVERVIEW_EXAM_BOARD_ORDER.filter(
-    (boardKey) =>
-      !overviewQualification ||
-      isExamBoardAvailableFor(overviewQualification, boardKey),
+  const overviewExamBoardKeys = OVERVIEW_EXAM_BOARD_ORDER.filter((boardKey) =>
+    isExamBoardAvailableFor(overviewQualification, boardKey),
   );
+  // Effects see the previous board for one render after a qualification switch.
+  const overviewBoardSupported = overviewExamBoardKeys.includes(selectedOverviewExamBoard);
 
   // Keep the selected board valid when switching to a subject without Edexcel.
   useEffect(() => {
-    if (!overviewExamBoardKeys.includes(selectedOverviewExamBoard)) {
+    if (!overviewBoardSupported) {
       setSelectedOverviewExamBoard(overviewExamBoardKeys[0]);
     }
-  }, [overviewExamBoardKeys, selectedOverviewExamBoard]);
+  }, [overviewExamBoardKeys, overviewBoardSupported]);
   // Biology follows the discovered backend mode; Chemistry and Physics are
   // always shared; GCSE has no curriculum mode.
   const overviewCurriculumMode =
@@ -1432,7 +1438,7 @@ export default function ResultsHistory({
     let isActive = true;
 
     const fetchOverviewTopicCatalog = async () => {
-      if (!selectedOverviewSection) {
+      if (!selectedOverviewSection || !overviewBoardSupported) {
         setOverviewTopicCatalog([]);
         return;
       }
@@ -1515,7 +1521,12 @@ export default function ResultsHistory({
             };
 
             if (!map.has(key)) {
-              map.set(key, { label, requests: [nextRequest] });
+              map.set(key, {
+                label,
+                qualification: overviewQualification,
+                board: selectedOverviewExamBoard,
+                requests: [nextRequest],
+              });
               return;
             }
 
@@ -1541,6 +1552,7 @@ export default function ResultsHistory({
     };
   }, [
     api,
+    overviewBoardSupported,
     overviewCurriculumMode,
     overviewQualification,
     selectedOverviewExamBoard,
@@ -1552,7 +1564,13 @@ export default function ResultsHistory({
     let isActive = true;
 
     const fetchOverviewSubtopicCatalog = async () => {
-      if (!selectedOverviewSection || !selectedOverviewTopicCatalogEntry) {
+      if (
+        !selectedOverviewSection ||
+        !overviewBoardSupported ||
+        !selectedOverviewTopicCatalogEntry ||
+        selectedOverviewTopicCatalogEntry.qualification !== overviewQualification ||
+        selectedOverviewTopicCatalogEntry.board !== selectedOverviewExamBoard
+      ) {
         setOverviewSubtopicCatalog([]);
         return;
       }
@@ -1627,6 +1645,7 @@ export default function ResultsHistory({
     };
   }, [
     api,
+    overviewBoardSupported,
     overviewCurriculumMode,
     overviewQualification,
     selectedOverviewExamBoard,
@@ -1781,7 +1800,9 @@ export default function ResultsHistory({
                       Exam board
                     </span>
                     <div
-                      className="account-results__boardSwitch account-results__boardSwitch--triple"
+                      className={overviewExamBoardKeys.length === 3
+                        ? "account-results__boardSwitch account-results__boardSwitch--triple"
+                        : "account-results__boardSwitch"}
                       role="radiogroup"
                       aria-label="Overview exam board"
                     >
@@ -2348,29 +2369,33 @@ export default function ResultsHistory({
                       )}
 
                     <div className="account-resultCard__footerAction">
-                      <Link
-                        to="/question-generator"
-                        className="btn btn--primary"
-                        state={{
-                          authSessionId,
-                          resumeSession: {
-                            sessionId: session.id,
-                            topicName: session.topicLabel,
-                            subtopicName: session.subtopicLabel,
-                            examBoard: session.exam_board,
-                            numberOfQuestions:
-                              session.number_of_questions != null
-                                ? String(session.number_of_questions)
-                                : undefined,
-                            qualification: getSessionQualification(session),
-                            specification: session.specification,
-                            subject: session.subject,
-                            tier: session.tier,
-                          },
-                        }}
-                      >
-                        Practice This Topic Again
-                      </Link>
+                      {canRepeatSession(session) ? (
+                        <Link
+                          to="/question-generator"
+                          className="btn btn--primary"
+                          state={{
+                            authSessionId,
+                            resumeSession: {
+                              sessionId: session.id,
+                              topicName: session.topicLabel,
+                              subtopicName: session.subtopicLabel,
+                              examBoard: session.exam_board,
+                              numberOfQuestions:
+                                session.number_of_questions != null
+                                  ? String(session.number_of_questions)
+                                  : undefined,
+                              qualification: getSessionQualification(session),
+                              specification: session.specification,
+                              subject: session.subject,
+                              tier: session.tier,
+                            },
+                          }}
+                        >
+                          Practice This Topic Again
+                        </Link>
+                      ) : (
+                        <span>This exam board is no longer available for this qualification.</span>
+                      )}
                     </div>
                   </div>
                 )}

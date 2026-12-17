@@ -30,7 +30,7 @@ import {
   buildGenerationPayload,
   GENERATION_QUALIFICATIONS,
   getQualificationChoiceCopy,
-  isALevelQualification,
+  canPractiseSession,
   isEssayAvailableFor,
   getExamBoardsFor,
   isExamBoardAvailableFor,
@@ -139,8 +139,12 @@ export default function QuestionGenerator() {
   const isEssayModeAvailable = isEssayAvailableFor(qualification, examBoard);
   const isEssayMode =
     isEssayModeAvailable && questionMode === QUESTION_MODE_ESSAY;
-  const resumeSession = location.state?.authSessionId === authSessionId
+  const savedSession = location.state?.authSessionId === authSessionId
     ? location.state?.resumeSession
+    : null;
+  const resumeSession = savedSession &&
+    canPractiseSession(savedSession.qualification, savedSession.examBoard)
+    ? savedSession
     : null;
 
   const numericRemaining =
@@ -366,8 +370,7 @@ export default function QuestionGenerator() {
     }
 
     if (
-      normalizedExamBoard === "EDEXCEL" &&
-      isALevelQualification(nextQualification) &&
+      requiresSpecificationFor(nextQualification, normalizedExamBoard) &&
       EDEXCEL_ALEVEL_SPECIFICATION_OPTIONS.includes(
         String(resumeSession.specification || ""),
       )
@@ -537,7 +540,7 @@ export default function QuestionGenerator() {
         return;
       }
 
-      if (!hasSelectedQualification) {
+      if (!hasSelectedQualification || !isExamBoardSupported) {
         return;
       }
 
@@ -600,6 +603,7 @@ export default function QuestionGenerator() {
     examBoard,
     hasSelectedQualification,
     isGcse,
+    isExamBoardSupported,
     qualification,
     requiresSpecification,
     selectedSpecification,
@@ -610,7 +614,7 @@ export default function QuestionGenerator() {
   useEffect(() => {
     let isCancelled = false;
     const run = async () => {
-      if (!selectedTopic) {
+      if (!isExamBoardSupported || !selectedTopic) {
         clearSubtopicSelections();
         return;
       }
@@ -670,6 +674,7 @@ export default function QuestionGenerator() {
     curriculumMode,
     examBoard,
     isGcse,
+    isExamBoardSupported,
     qualification,
     requiresSpecification,
     selectedSpecification,
@@ -681,7 +686,7 @@ export default function QuestionGenerator() {
   useEffect(() => {
     let isCancelled = false;
     const run = async () => {
-      if (!selectedSubtopic) {
+      if (!isExamBoardSupported || !selectedSubtopic) {
         clearSubcategorySelections();
         return;
       }
@@ -740,6 +745,7 @@ export default function QuestionGenerator() {
     curriculumMode,
     examBoard,
     isGcse,
+    isExamBoardSupported,
     qualification,
     requiresSpecification,
     selectedSpecification,
@@ -748,25 +754,32 @@ export default function QuestionGenerator() {
     selectedSubtopic,
   ]);
 
+  // Do not reselect a matching topic by name after changing qualification or board.
+  const matchingResume = resumeSession &&
+    normalizeQualification(resumeSession.qualification) === qualification &&
+    (!resumeSession.examBoard || String(resumeSession.examBoard).toUpperCase() === examBoard)
+    ? resumeSession
+    : null;
+
   useEffect(() => {
-    if (!resumeSession?.topicName || selectedTopic || topics.length === 0) {
+    if (!matchingResume?.topicName || selectedTopic || topics.length === 0) {
       return;
     }
 
     const matchedTopic = topics.find(
       (topic) =>
         normalizeTopicName(topic.topic) ===
-        normalizeTopicName(resumeSession.topicName),
+        normalizeTopicName(matchingResume.topicName),
     );
 
     if (matchedTopic?.id != null) {
       setSelectedTopic(String(matchedTopic.id));
     }
-  }, [resumeSession, selectedTopic, topics]);
+  }, [matchingResume, selectedTopic, topics]);
 
   useEffect(() => {
     if (
-      !resumeSession?.subtopicName ||
+      !matchingResume?.subtopicName ||
       !selectedTopic ||
       selectedSubtopic ||
       subtopics.length === 0
@@ -777,13 +790,13 @@ export default function QuestionGenerator() {
     const matchedSubtopic = subtopics.find(
       (subtopic) =>
         normalizeTopicName(subtopic.title) ===
-        normalizeTopicName(resumeSession.subtopicName),
+        normalizeTopicName(matchingResume.subtopicName),
     );
 
     if (matchedSubtopic?.id != null) {
       setSelectedSubtopic(String(matchedSubtopic.id));
     }
-  }, [resumeSession, selectedSubtopic, selectedTopic, subtopics]);
+  }, [matchingResume, selectedSubtopic, selectedTopic, subtopics]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

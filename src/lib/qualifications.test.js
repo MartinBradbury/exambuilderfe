@@ -13,6 +13,7 @@ import {
   buildBatchMarkingPayload,
   buildGenerationPayload,
   buildMarkingScope,
+  canPractiseSession,
   GENERATION_QUALIFICATIONS,
   getOverviewLevelKeyForQualification,
   getQualificationForOverviewLevelKey,
@@ -72,19 +73,21 @@ test("Chemistry and Physics ignore legacy mode; Biology keeps it", () => {
   assert.equal(biology.endpoint, "/api/biology-topics/");
 });
 
-test("Edexcel curriculum requests carry the specification", () => {
-  const { params } = buildALevelCurriculumRequest({
-    qualification: ALEVEL_PHYSICS_QUALIFICATION,
-    mode: "shared",
-    level: "subtopics",
-    examBoard: "EDEXCEL",
-    specification: "Spec B",
-    parentId: 7,
-  });
+test("Edexcel Biology curriculum requests preserve both specifications", () => {
+  for (const specification of ["Spec A", "Spec B"]) {
+    const { params } = buildALevelCurriculumRequest({
+      qualification: ALEVEL_QUALIFICATION,
+      mode: "shared",
+      level: "subtopics",
+      examBoard: "EDEXCEL",
+      specification,
+      parentId: 7,
+    });
 
-  assert.equal(params.specification, "Spec B");
-  assert.equal(params.topic_id, 7);
-  assert.equal(params.subject, "alevel_physics");
+    assert.equal(params.specification, specification);
+    assert.equal(params.topic_id, 7);
+    assert.equal(params.subject, "alevel_biology");
+  }
 });
 
 test("unsupported qualifications are rejected", () => {
@@ -144,14 +147,44 @@ test("generation payloads send curriculum_mode for Biology only", () => {
   assert.equal("curriculum_mode" in physics, false);
 });
 
-test("exam boards depend on the subject; Edexcel is Biology only", () => {
-  assert.deepEqual(getExamBoardsFor(ALEVEL_QUALIFICATION), ["AQA", "OCR", "EDEXCEL"]);
-  assert.deepEqual(getExamBoardsFor(ALEVEL_CHEMISTRY_QUALIFICATION), ["AQA", "OCR"]);
-  assert.deepEqual(getExamBoardsFor(ALEVEL_PHYSICS_QUALIFICATION), ["AQA", "OCR"]);
-  assert.equal(isExamBoardAvailableFor(ALEVEL_QUALIFICATION, "edexcel"), true);
-  assert.equal(isExamBoardAvailableFor(ALEVEL_CHEMISTRY_QUALIFICATION, "EDEXCEL"), false);
-  assert.equal(isExamBoardAvailableFor(ALEVEL_PHYSICS_QUALIFICATION, "EDEXCEL"), false);
-  assert.equal(isExamBoardAvailableFor(GCSE_QUALIFICATION, "EDEXCEL"), true);
+for (const [qualification, boards] of [
+  [GCSE_QUALIFICATION, ["AQA", "OCR"]],
+  [ALEVEL_QUALIFICATION, ["AQA", "OCR", "EDEXCEL"]],
+  [ALEVEL_CHEMISTRY_QUALIFICATION, ["AQA", "OCR"]],
+  [ALEVEL_PHYSICS_QUALIFICATION, ["AQA", "OCR"]],
+]) {
+  test(qualification + " generator and overview support the same boards", () => {
+    assert.deepEqual(getExamBoardsFor(qualification), boards);
+    const level = getOverviewLevelKeyForQualification(qualification);
+    const overview = getQualificationForOverviewLevelKey(level);
+    for (const board of ["AQA", "OCR", "EDEXCEL"]) {
+      assert.equal(isExamBoardAvailableFor(qualification, board), boards.includes(board));
+      assert.equal(isExamBoardAvailableFor(overview, board.toLowerCase()), boards.includes(board));
+    }
+  });
+}
+
+test("historical GCSE Edexcel remains classified but cannot be practised again", () => {
+  const session = { qualification: "GCSE", exam_board: "Edexcel" };
+  assert.equal(getSessionOverviewLevelKey(session), "gcse");
+  assert.equal(canPractiseSession(getSessionQualification(session), session.exam_board), false);
+  assert.equal(canPractiseSession("GCSE", "EDEXCEL"), false);
+  assert.equal(canPractiseSession("GCSE", "OCR"), true);
+  assert.equal(canPractiseSession("GCSE", "AQA"), true);
+  assert.equal(canPractiseSession("GCSE", undefined), true);
+  assert.equal(canPractiseSession("ALEVEL", "Edexcel"), true);
+});
+
+test("GCSE Edexcel cannot start generation, even with a stale Biology specification", () => {
+  assert.throws(() => buildGenerationPayload({
+    qualification: GCSE_QUALIFICATION,
+    examBoard: "EDEXCEL",
+    specification: "Spec A",
+    gcseSubject: "BIOLOGY",
+    gcseTier: "FOUNDATION",
+    topicId: 1,
+    numberOfQuestions: 1,
+  }), /Unsupported exam board/);
 });
 
 test("Edexcel specification applies to Biology only", () => {
@@ -174,10 +207,7 @@ test("Edexcel specification applies to Biology only", () => {
     ALEVEL_PHYSICS_QUALIFICATION,
   ]) {
     assert.equal(requiresSpecificationFor(qualification, "EDEXCEL"), false);
-    assert.equal(
-      "specification" in buildGenerationPayload({ ...base, qualification }),
-      false,
-    );
+    assert.throws(() => buildGenerationPayload({ ...base, qualification }), /Unsupported exam board/);
   }
 
   const aqa = buildGenerationPayload({

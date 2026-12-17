@@ -40,10 +40,9 @@ export const isSharedOnlyALevelQualification = (qualification) =>
 
 // Edexcel is offered for A-level Biology only.
 export const getExamBoardsFor = (qualification) =>
-  qualification === ALEVEL_CHEMISTRY_QUALIFICATION ||
-  qualification === ALEVEL_PHYSICS_QUALIFICATION
-    ? [AQA_BOARD, "OCR"]
-    : [AQA_BOARD, "OCR", EDEXCEL_BOARD];
+  qualification === ALEVEL_QUALIFICATION
+    ? [AQA_BOARD, "OCR", EDEXCEL_BOARD]
+    : [AQA_BOARD, "OCR"];
 
 export const isExamBoardAvailableFor = (qualification, examBoard) =>
   getExamBoardsFor(qualification).includes(String(examBoard || "").toUpperCase());
@@ -114,7 +113,7 @@ export const buildALevelCurriculumRequest = ({
 };
 
 // Fields that qualify the question set for marking. GCSE needs subject/tier;
-// Edexcel A-level needs its specification for every A-level subject.
+// Only Edexcel A-level Biology needs a specification.
 export const buildMarkingScope = ({
   qualification,
   examBoard,
@@ -148,6 +147,9 @@ export const buildGenerationPayload = ({
   gcseSubject,
   gcseTier,
 }) => {
+  if (!isExamBoardAvailableFor(qualification, examBoard)) {
+    throw new Error("Unsupported exam board for this qualification.");
+  }
   const isGcse = qualification === GCSE_QUALIFICATION;
 
   return {
@@ -218,6 +220,11 @@ export const normalizeQualification = (value) => {
 
   return QUALIFICATION_ALIASES[key] || null;
 };
+
+// Older sessions without a board can still use the generator default.
+// Never substitute another board for an explicitly unsupported one.
+export const canPractiseSession = (qualification, board) =>
+  !board || isExamBoardAvailableFor(normalizeQualification(qualification), board);
 
 // Resolves a saved session to one of the four modules. The qualification wins;
 // the serializer's subject code and the legacy level text are only fallbacks
